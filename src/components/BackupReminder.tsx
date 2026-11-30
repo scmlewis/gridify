@@ -21,8 +21,8 @@ export function BackupReminder() {
 
   const handleExport = async () => {
     haptic.success();
-    const { exportCSV } = await import('../utils/export');
-    exportCSV();
+    const { exportBackup } = await import('../utils/backup');
+    await exportBackup();
     markBackupReminderShown();
     setShow(false);
   };

@@ -1,4 +1,8 @@
-import { db, type Habit, type HabitLog, createHabit, logCheckIn } from '../db';
+import { db, type Habit, type HabitLog, createHabit } from '../db';
+import { nanoid } from 'nanoid';
+
+const MAX_HABIT_NAME_LENGTH = 100;
+const MAX_LOG_VALUE = 1_000_000;
 
 function csvEscape(value: string): string {
   if (value.includes(',') || value.includes('"') || value.includes('\n') || value.includes('\r')) {
@@ -19,11 +23,7 @@ function habitsToCSV(habits: Habit[], logs: HabitLog[]): string {
   return lines.join('\n');
 }
 
-function habitsToJSON(habits: Habit[], logs: HabitLog[]): string {
-  return JSON.stringify({ habits, logs }, null, 2);
-}
-
-function downloadFile(content: string, filename: string, mimeType: string) {
+export function downloadFile(content: string, filename: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -35,6 +35,11 @@ function downloadFile(content: string, filename: string, mimeType: string) {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * CSV is an analytics/interop export only (habit, date, value). It is NOT a
+ * backup: it omits archived habits, habit settings and profile progress.
+ * Use exportBackup() in utils/backup.ts for a restorable backup.
+ */
 export async function exportCSV() {
   const habits = (await db.table('habits').toArray() as Habit[]).filter((h) => !h.archived);
   const habitIds = new Set(habits.map((h) => h.id));
@@ -44,37 +49,35 @@ export async function exportCSV() {
   downloadFile(csv, `habits-export-${date}.csv`, 'text/csv');
 }
 
-export async function exportJSON() {
-  const habits = (await db.table('habits').toArray() as Habit[]).filter((h) => !h.archived);
-  const habitIds = new Set(habits.map((h) => h.id));
-  const logs = (await db.table('habitLogs').toArray() as HabitLog[]).filter((l) => habitIds.has(l.habitId));
-  const json = habitsToJSON(habits, logs);
-  const date = new Date().toISOString().split('T')[0];
-  downloadFile(json, `habits-export-${date}.json`, 'application/json');
+
+interface RawCSVEntry {
+  habitName: string;
+  date: string;
+  value: string;
 }
 
-function parseCSV(text: string): { habitName: string; date: string; value: number }[] {
+function parseCSV(text: string): RawCSVEntry[] {
   // Strip BOM if present
   const clean = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
 
-  const entries: { habitName: string; date: string; value: number }[] = [];
+  const entries: RawCSVEntry[] = [];
   const rows = parseCSVRows(clean);
 
+  // Row 0 is the header. Rows with too few columns or empty fields are kept
+  // as-is here and rejected by validation in importCSV, so they are counted.
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
-    if (row.length < 3) continue;
-
-    const habitName = row[0].trim();
-    const date = row[1].trim();
-    const value = parseInt(row[2].trim(), 10);
-
-    if (habitName && date && !isNaN(value)) {
-      entries.push({ habitName, date, value });
-    }
+    if (row.length === 1 && row[0].trim() === '') continue; // blank line
+    entries.push({
+      habitName: (row[0] ?? '').trim(),
+      date: (row[1] ?? '').trim(),
+      value: (row[2] ?? '').trim(),
+    });
   }
 
   return entries;
 }
+
 
 function parseCSVRows(text: string): string[][] {
   const rows: string[][] = [];
@@ -136,56 +139,75 @@ function parseCSVRows(text: string): string[][] {
   return rows;
 }
 
-export async function importCSV(csvText: string): Promise<{ imported: number; skipped: number }> {
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const VALUE_RE = /^\d+(\.\d+)?$/;
+
+function isValidIsoDate(s: string): boolean {
+  if (!DATE_RE.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+}
+
+/**
+ * Import habit,date,value rows. Invalid rows (bad date, non-numeric or negative
+ * value, empty name) are counted and skipped rather than stored. Names are capped
+ * at 100 chars to match the form limit. The whole import runs in one transaction,
+ * so a failure leaves the database unchanged.
+ */
+export async function importCSV(
+  csvText: string
+): Promise<{ imported: number; skipped: number; invalid: number }> {
   const entries = parseCSV(csvText);
   let imported = 0;
   let skipped = 0;
+  let invalid = 0;
 
-  const existingHabits = await db.table('habits').toArray() as Habit[];
-  const habitNameMap = new Map(existingHabits.map((h) => [h.name.toLowerCase(), h.id]));
-
-  const newHabitNames = new Set<string>();
-  for (const entry of entries) {
-    if (!habitNameMap.has(entry.habitName.toLowerCase())) {
-      newHabitNames.add(entry.habitName);
-    }
-  }
-
-  const createdIds: string[] = [];
-  for (const name of newHabitNames) {
-    const id = await createHabit(name);
-    habitNameMap.set(name.toLowerCase(), id);
-    createdIds.push(id);
-  }
-
-  // Track dates already logged per habit so a re-import doesn't duplicate.
-  const existingLogKeys = new Set<string>();
-  const allHabitIds = [
-    ...existingHabits.map((h) => h.id),
-    ...createdIds,
-  ];
-  for (const habitId of allHabitIds) {
-    const logs = await db.table('habitLogs').where('habitId').equals(habitId).toArray() as HabitLog[];
-    for (const log of logs) {
-      existingLogKeys.add(`${log.habitId}|${log.date}`);
-    }
-  }
-
-  for (const entry of entries) {
-    const habitId = habitNameMap.get(entry.habitName.toLowerCase());
-    if (!habitId) {
-      skipped++;
+  const valid: { name: string; date: string; value: number }[] = [];
+  for (const e of entries) {
+    const name = e.habitName.slice(0, MAX_HABIT_NAME_LENGTH);
+    const value = Number(e.value);
+    if (
+      !name ||
+      !isValidIsoDate(e.date) ||
+      !VALUE_RE.test(e.value) ||
+      !Number.isFinite(value) ||
+      value > MAX_LOG_VALUE
+    ) {
+      invalid++;
       continue;
     }
-
-    if (existingLogKeys.has(`${habitId}|${entry.date}`)) {
-      skipped++;
-      continue;
-    }
-
-    await logCheckIn(habitId, entry.date, entry.value);
-    imported++;
+    valid.push({ name, date: e.date, value });
   }
 
-  return { imported, skipped };
+  await db.transaction('rw', db.table('habits'), db.table('habitLogs'), async () => {
+    const existingHabits = await db.table('habits').toArray() as Habit[];
+    const habitIdByName = new Map(existingHabits.map((h) => [h.name.toLowerCase(), h.id]));
+
+    for (const v of valid) {
+      const key = v.name.toLowerCase();
+      if (!habitIdByName.has(key)) {
+        const id = await createHabit(v.name);
+        habitIdByName.set(key, id);
+      }
+    }
+
+    const existingLogKeys = new Set(
+      (await db.table('habitLogs').toArray() as HabitLog[]).map((l) => `${l.habitId}|${l.date}`)
+    );
+
+    for (const v of valid) {
+      const habitId = habitIdByName.get(v.name.toLowerCase())!;
+      const logKey = `${habitId}|${v.date}`;
+      // Skip days already recorded, including duplicates earlier in this same file.
+      if (existingLogKeys.has(logKey)) {
+        skipped++;
+        continue;
+      }
+      await db.table('habitLogs').add({ id: nanoid(), habitId, date: v.date, value: v.value });
+      existingLogKeys.add(logKey);
+      imported++;
+    }
+  });
+
+  return { imported, skipped, invalid };
 }

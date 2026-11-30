@@ -44,6 +44,12 @@ export interface UserProfile {
   lastBackupReminder?: string;
   lockEnabled?: boolean;
   pinHash?: string;
+  /** Base64 random salt for PBKDF2. Absent on PINs set before v9 (legacy hash). */
+  pinSalt?: string;
+  /** Consecutive failed PIN attempts since the last success. */
+  pinFailures?: number;
+  /** Epoch ms until which PIN entry is locked out (0 / absent = not locked). */
+  pinLockedUntil?: number;
 }
 
 const db = new Dexie('HabitTrackerDB');
@@ -129,6 +135,35 @@ db.version(8).stores({
   await tx.table('userProfile').toCollection().modify((profile: Partial<UserProfile>) => {
     profile.lastBackupReminder = profile.lastBackupReminder ?? undefined;
   });
+});
+
+// v9: dedupe habit logs that share the same (habitId, date). Check-ins could be
+// written twice by a double-tap or two tabs (no transaction wrapped the
+// read-then-write), and every total sums raw rows, so duplicates inflated stats.
+// We keep the highest value per day. The index stays non-unique: Dexie cannot
+// add a unique index over existing duplicates in the same upgrade.
+db.version(9).stores({
+  habits: 'id, archived, sortOrder, category',
+  habitLogs: 'id, habitId, date, [habitId+date]',
+  userProfile: 'id'
+}).upgrade(async (tx) => {
+  const logs = await tx.table('habitLogs').toArray() as HabitLog[];
+  const groups = new Map<string, HabitLog[]>();
+  for (const log of logs) {
+    const key = `${log.habitId}|${log.date}`;
+    const group = groups.get(key);
+    if (group) group.push(log);
+    else groups.set(key, [log]);
+  }
+  const toDelete: string[] = [];
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => b.value - a.value);
+    for (const dupe of group.slice(1)) toDelete.push(dupe.id);
+  }
+  if (toDelete.length > 0) {
+    await tx.table('habitLogs').bulkDelete(toDelete);
+  }
 });
 
 export { db };
@@ -251,16 +286,20 @@ export async function getHabit(id: string): Promise<Habit | undefined> {
 }
 
 export async function logCheckIn(habitId: string, date: string, value: number = 1): Promise<string> {
-  const existing = await db.table('habitLogs')
-    .where('[habitId+date]').equals([habitId, date])
-    .first();
-  if (existing) {
-    await db.table('habitLogs').update(existing.id, { value });
-    return existing.id;
-  }
-  const id = nanoid();
-  await db.table('habitLogs').add({ id, habitId, date, value });
-  return id;
+  // Read-then-write must be atomic, otherwise a double-tap or a second tab
+  // can insert two rows for the same habit/day.
+  return db.transaction('rw', db.table('habitLogs'), async () => {
+    const existing = await db.table('habitLogs')
+      .where('[habitId+date]').equals([habitId, date])
+      .first();
+    if (existing) {
+      await db.table('habitLogs').update(existing.id, { value });
+      return existing.id as string;
+    }
+    const id = nanoid();
+    await db.table('habitLogs').add({ id, habitId, date, value });
+    return id;
+  });
 }
 
 export async function removeCheckIn(habitId: string, date: string): Promise<void> {
@@ -301,47 +340,60 @@ export async function getDailyTotals(startDate: string, endDate: string): Promis
 }
 
 export async function getUserProfile(): Promise<UserProfile> {
+  return db.transaction('rw', db.table('userProfile'), async () => getOrCreateProfile());
+}
+
+async function getOrCreateProfile(): Promise<UserProfile> {
   const profile = await db.table('userProfile').get('default') as UserProfile | undefined;
-  if (!profile) {
-    const newProfile: UserProfile = {
-      id: 'default',
-      xp: 0,
-      level: 1,
-      achievements: [],
-      createdAt: new Date().toISOString(),
-      onboardingCompleted: false,
-      categories: []
-    };
-    await db.table('userProfile').add(newProfile);
-    return newProfile;
-  }
-  return profile;
+  if (profile) return profile;
+  const newProfile: UserProfile = {
+    id: 'default',
+    xp: 0,
+    level: 1,
+    achievements: [],
+    createdAt: new Date().toISOString(),
+    onboardingCompleted: false,
+    categories: []
+  };
+  await db.table('userProfile').add(newProfile);
+  return newProfile;
+}
+
+/**
+ * Atomic read-modify-write on the profile row. Callers must not await
+ * non-IndexedDB promises inside `fn` (that would auto-commit the transaction).
+ */
+async function modifyProfile(fn: (profile: UserProfile) => Partial<UserProfile>): Promise<UserProfile> {
+  return db.transaction('rw', db.table('userProfile'), async () => {
+    const current = await getOrCreateProfile();
+    const updates = fn(current);
+    await db.table('userProfile').update('default', updates);
+    return { ...current, ...updates } as UserProfile;
+  });
 }
 
 export async function addXP(amount: number): Promise<{ level: number; leveledUp: boolean }> {
-  const profile = await getUserProfile();
-  const newXP = profile.xp + amount;
-  const newLevel = getLevelForXP(newXP);
-  const leveledUp = newLevel > profile.level;
-
-  await db.table('userProfile').update('default', {
-    xp: newXP,
-    level: newLevel
+  let leveledUp = false;
+  let newLevel = 1;
+  await modifyProfile((profile) => {
+    const newXP = profile.xp + amount;
+    newLevel = getLevelForXP(newXP);
+    leveledUp = newLevel > profile.level;
+    return { xp: newXP, level: newLevel };
   });
-
   return { level: newLevel, leveledUp };
 }
 
 export async function unlockAchievement(achievementId: string): Promise<boolean> {
-  const profile = await getUserProfile();
-  if (profile.achievements.includes(achievementId)) return false;
-
-  await db.table('userProfile').update('default', {
-    achievements: [...profile.achievements, achievementId]
+  let added = false;
+  await modifyProfile((profile) => {
+    if (profile.achievements.includes(achievementId)) return {};
+    added = true;
+    return { achievements: [...profile.achievements, achievementId] };
   });
-
-  return true;
+  return added;
 }
+
 
 export async function getCategories(): Promise<Category[]> {
   const profile = await getUserProfile();
@@ -427,37 +479,127 @@ export async function markBackupReminderShown(): Promise<void> {
   });
 }
 
-async function hashPin(pin: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(pin + 'gridify-salt-v1');
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+const PBKDF2_ITERATIONS = 600_000;
+const LEGACY_PIN_SALT = 'gridify-salt-v1';
+const FAILED_ATTEMPTS_BEFORE_LOCKOUT = 5;
+const BASE_LOCKOUT_MS = 30_000;
+const MAX_LOCKOUT_MS = 15 * 60_000;
+
+function requireSubtle(): SubtleCrypto {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    throw new Error('App Lock needs a secure context (HTTPS or localhost).');
+  }
+  return crypto.subtle;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary);
+}
+
+function fromBase64(b64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(b64);
+  const out = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+async function derivePinHash(pin: string, salt: Uint8Array<ArrayBuffer>): Promise<string> {
+  const subtle = requireSubtle();
+  const key = await subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const bits = await subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITERATIONS },
+    key,
+    256
+  );
+  return toBase64(new Uint8Array(bits));
+}
+
+/** Pre-v9 PINs: unsalted-per-user SHA-256 with a static salt. Kept only to verify and upgrade. */
+async function legacyPinHash(pin: string): Promise<string> {
+  const subtle = requireSubtle();
+  const data = new TextEncoder().encode(pin + LEGACY_PIN_SALT);
+  const hashBuffer = await subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
 export async function setPin(pin: string): Promise<void> {
-  const pinHash = await hashPin(pin);
-  await db.table('userProfile').update('default', {
+  const salt = crypto.getRandomValues(new Uint8Array(new ArrayBuffer(16)));
+  const pinHash = await derivePinHash(pin, salt);
+  await modifyProfile(() => ({
     pinHash,
-    lockEnabled: true
-  });
+    pinSalt: toBase64(salt),
+    lockEnabled: true,
+    pinFailures: 0,
+    pinLockedUntil: 0
+  }));
 }
 
 export async function removePin(): Promise<void> {
-  await db.table('userProfile').update('default', {
+  await modifyProfile(() => ({
     pinHash: undefined,
-    lockEnabled: false
-  });
+    pinSalt: undefined,
+    lockEnabled: false,
+    pinFailures: 0,
+    pinLockedUntil: 0
+  }));
 }
 
-export async function verifyPin(pin: string): Promise<boolean> {
+export interface PinCheckResult {
+  ok: boolean;
+  /** When locked out, milliseconds until another attempt is allowed. */
+  retryAfterMs: number;
+}
+
+/**
+ * Verify a PIN with rate limiting. After FAILED_ATTEMPTS_BEFORE_LOCKOUT
+ * consecutive failures, entry is locked for an exponentially growing window
+ * (30s, 60s, ... capped at 15 min). Counters live in IndexedDB, so this slows
+ * casual guessing on the UI; it does not stop someone who can edit the DB directly.
+ */
+export async function checkPin(pin: string): Promise<PinCheckResult> {
   const profile = await getUserProfile();
-  if (!profile.pinHash || !profile.lockEnabled) return true;
-  const pinHash = await hashPin(pin);
-  return pinHash === profile.pinHash;
+  if (!profile.lockEnabled || !profile.pinHash) return { ok: true, retryAfterMs: 0 };
+
+  const now = Date.now();
+  const lockedUntil = profile.pinLockedUntil ?? 0;
+  if (lockedUntil > now) return { ok: false, retryAfterMs: lockedUntil - now };
+
+  const candidate = profile.pinSalt
+    ? await derivePinHash(pin, fromBase64(profile.pinSalt))
+    : await legacyPinHash(pin);
+  const valid = candidate === profile.pinHash;
+
+  if (valid) {
+    if (!profile.pinSalt) {
+      // Upgrade a legacy hash to the salted PBKDF2 format now that we know the PIN.
+      await setPin(pin);
+    } else if ((profile.pinFailures ?? 0) > 0 || lockedUntil > 0) {
+      await modifyProfile(() => ({ pinFailures: 0, pinLockedUntil: 0 }));
+    }
+    return { ok: true, retryAfterMs: 0 };
+  }
+
+  let retryAfterMs = 0;
+  await modifyProfile((p) => {
+    const failures = (p.pinFailures ?? 0) + 1;
+    let until = 0;
+    if (failures >= FAILED_ATTEMPTS_BEFORE_LOCKOUT) {
+      const exponent = failures - FAILED_ATTEMPTS_BEFORE_LOCKOUT;
+      const lockMs = Math.min(BASE_LOCKOUT_MS * 2 ** exponent, MAX_LOCKOUT_MS);
+      until = Date.now() + lockMs;
+      retryAfterMs = lockMs;
+    }
+    return { pinFailures: failures, pinLockedUntil: until };
+  });
+  return { ok: false, retryAfterMs };
 }
 
 export async function isLockEnabled(): Promise<boolean> {
   const profile = await getUserProfile();
   return profile.lockEnabled === true && !!profile.pinHash;
 }
+

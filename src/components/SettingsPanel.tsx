@@ -38,7 +38,7 @@ export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: Setti
   const handleImport = async () => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.csv';
+    input.accept = '.json,.csv,application/json,text/csv';
     input.onchange = async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (!file) return;
@@ -51,19 +51,27 @@ export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: Setti
 
       try {
         const text = await file.text();
-        const { importCSV } = await import('../utils/export');
-        const result = await importCSV(text);
-        setImportStatus(`Imported ${result.imported} entries, skipped ${result.skipped}`);
-        setTimeout(() => setImportStatus(null), 3000);
-        window.location.reload();
+        let message: string;
+        if (file.name.toLowerCase().endsWith('.json')) {
+          const { parseBackup, restoreBackup } = await import('../utils/backup');
+          const result = await restoreBackup(parseBackup(text));
+          message = `Restored ${result.habitsAdded} habits and ${result.logsAdded} entries (${result.logsSkipped} already present)`;
+        } else {
+          const { importCSV } = await import('../utils/export');
+          const result = await importCSV(text);
+          message = `Imported ${result.imported}, skipped ${result.skipped} duplicates, ${result.invalid} invalid rows`;
+        }
+        setImportStatus(message);
+        onImport?.();
+        // Reload so every view re-reads the restored data; the delay keeps the summary visible.
+        setTimeout(() => window.location.reload(), 1500);
       } catch (err) {
         console.error('Import failed:', err);
-        setImportStatus('Import failed');
-        setTimeout(() => setImportStatus(null), 3000);
+        setImportStatus(err instanceof Error && err.name === 'BackupError' ? err.message : 'Import failed');
+        setTimeout(() => setImportStatus(null), 5000);
       }
     };
     input.click();
-    onImport?.();
   };
 
   return (
@@ -160,14 +168,14 @@ export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: Setti
             <button
               onClick={async () => {
                 haptic.light();
-                const { exportJSON } = await import('../utils/export');
-                exportJSON();
+                const { exportBackup } = await import('../utils/backup');
+                await exportBackup();
               }}
               className="flex w-full items-center justify-between rounded-xl p-3 text-left hover:bg-surface-elevated transition-colors"
             >
               <div className="flex items-center gap-3">
                 <Download className="h-4 w-4 text-text-muted" />
-                <span className="text-sm text-text-primary">Export JSON</span>
+                <span className="text-sm text-text-primary">Full Backup (JSON)</span>
               </div>
               <ChevronRight className="h-4 w-4 text-text-muted" />
             </button>
@@ -181,7 +189,7 @@ export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: Setti
             >
               <div className="flex items-center gap-3">
                 <Upload className="h-4 w-4 text-text-muted" />
-                <span className="text-sm text-text-primary">Import CSV</span>
+                <span className="text-sm text-text-primary">Restore Backup / Import CSV</span>
               </div>
               <ChevronRight className="h-4 w-4 text-text-muted" />
             </button>
@@ -321,7 +329,13 @@ export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: Setti
                       return;
                     }
                     haptic.success();
-                    await setPin(newPin);
+                    try {
+                      await setPin(newPin);
+                    } catch (err) {
+                      console.error('setPin failed:', err);
+                      setPinError(err instanceof Error ? err.message : 'Could not set PIN');
+                      return;
+                    }
                     setLockEnabled(true);
                     setShowPinSetup(false);
                     setNewPin('');
