@@ -59,6 +59,11 @@ describe('parseBackup validation', () => {
     const text = JSON.stringify({ format: BACKUP_FORMAT, version: 1, habits: [bad], logs: [] });
     expect(() => parseBackup(text)).toThrow(/valueType/);
   });
+
+  it('explains damage in plain language and says nothing was restored', () => {
+    const text = JSON.stringify({ format: BACKUP_FORMAT, version: 1, habits: [{ id: 'x' }], logs: [] });
+    expect(() => parseBackup(text)).toThrow(/looks damaged or was edited by hand.*Nothing was restored/);
+  });
 });
 
 describe('backup round trip', () => {

@@ -176,6 +176,20 @@ function parseProfile(raw: unknown): BackupProfile {
  * record, so a restore never half-applies a corrupted backup.
  */
 export function parseBackup(text: string): GridifyBackup {
+  try {
+    return parseBackupFields(text);
+  } catch (err) {
+    // Field-level errors are technical; show the user what happened and what to do.
+    if (err instanceof BackupError && !/^This |^Duplicate |^Log /.test(err.message)) {
+      throw new BackupError(
+        `This backup file looks damaged or was edited by hand (${err.message}). Nothing was restored.`,
+      );
+    }
+    throw err;
+  }
+}
+
+function parseBackupFields(text: string): GridifyBackup {
   let data: unknown;
   try {
     data = JSON.parse(text);

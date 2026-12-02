@@ -55,7 +55,7 @@ export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: Setti
         if (file.name.toLowerCase().endsWith('.json')) {
           const { parseBackup, restoreBackup } = await import('../utils/backup');
           const result = await restoreBackup(parseBackup(text));
-          message = `Restored ${result.habitsAdded} habits and ${result.logsAdded} entries (${result.logsSkipped} already present)`;
+          message = `Restored ${result.habitsAdded} new habit${result.habitsAdded === 1 ? '' : 's'} (${result.habitsSkipped} already on this device) and ${result.logsAdded} new entries (${result.logsSkipped} already present)`;
         } else {
           const { importCSV } = await import('../utils/export');
           const result = await importCSV(text);
