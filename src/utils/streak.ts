@@ -75,3 +75,34 @@ export function getMilestone(streak: number): number | null {
   }
   return null;
 }
+
+/**
+ * Calculate the longest consecutive run of completed days in the log map.
+ */
+export function calculateBestStreak(logs: Map<string, number>): number {
+  const activeDates = Array.from(logs.entries())
+    .filter(([, val]) => val > 0)
+    .map(([date]) => date)
+    .sort();
+
+  if (activeDates.length === 0) return 0;
+
+  let best = 1;
+  let current = 1;
+
+  for (let i = 1; i < activeDates.length; i++) {
+    const [py, pm, pd] = activeDates[i - 1].split('-').map(Number);
+    const [cy, cm, cd] = activeDates[i].split('-').map(Number);
+    const prev = new Date(py, pm - 1, pd);
+    const curr = new Date(cy, cm - 1, cd);
+    const diffDays = Math.round((curr.getTime() - prev.getTime()) / (1000 * 60 * 60 * 24));
+    if (diffDays === 1) {
+      current++;
+      if (current > best) best = current;
+    } else if (diffDays > 1) {
+      current = 1;
+    }
+  }
+
+  return best;
+}

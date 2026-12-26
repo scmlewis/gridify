@@ -239,3 +239,34 @@ export function getAchievementById(id: string): Achievement | undefined {
 export function getAllAchievements(): Achievement[] {
   return ACHIEVEMENTS;
 }
+
+const LEVEL_THRESHOLDS = [
+  0, 100, 300, 600, 1000, 1500, 2100, 2800, 3600, 4500,
+  5500, 6600, 7800, 9100, 10500, 12000, 13600, 15300, 17100, 19000,
+];
+
+export function getLevelProgress(xp: number): {
+  level: number;
+  currentLevelXP: number;
+  nextLevelXP: number;
+  progress: number;
+} {
+  let level = 1;
+  for (let i = 1; i < LEVEL_THRESHOLDS.length; i++) {
+    if (xp >= LEVEL_THRESHOLDS[i]) {
+      level = i + 1;
+    } else {
+      break;
+    }
+  }
+  const currentThreshold = LEVEL_THRESHOLDS[level - 1] ?? 0;
+  const nextThreshold = LEVEL_THRESHOLDS[level] ?? currentThreshold + 2000;
+  const span = Math.max(1, nextThreshold - currentThreshold);
+  const progress = Math.min(1, Math.max(0, (xp - currentThreshold) / span));
+  return {
+    level,
+    currentLevelXP: xp - currentThreshold,
+    nextLevelXP: span,
+    progress,
+  };
+}

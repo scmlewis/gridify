@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
-import { Moon, Sun, Monitor, Download, Upload, FolderOpen, Info, ChevronRight, FileText, Lock, Unlock } from 'lucide-react';
+import { Moon, Sun, Monitor, Download, Upload, FolderOpen, Info, ChevronRight, FileText, Lock, Unlock, Sparkles, Trash2, Keyboard, Volume2, VolumeX } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTheme } from '../hooks/useTheme';
 import { staggerContainer, staggerItem } from '../utils/animations';
 import { haptic } from '../utils/haptics';
+import { isSoundEnabled, setSoundEnabled, sound } from '../utils/sound';
 import { WeeklyReview } from './WeeklyReview';
-import { isLockEnabled, setPin, removePin } from '../db';
+import { isLockEnabled, setPin, removePin, clearAllData } from '../db';
+import { useFeedback } from '../hooks/useFeedback';
 
 const MAX_IMPORT_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
 
@@ -17,6 +19,7 @@ interface SettingsPanelProps {
 
 export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: SettingsPanelProps) {
   const { theme, setTheme } = useTheme();
+  const { showToast } = useFeedback();
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [showReview, setShowReview] = useState(false);
   const [lockEnabled, setLockEnabled] = useState(false);
@@ -24,6 +27,9 @@ export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: Setti
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinError, setPinError] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [seedingSample, setSeedingSample] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
 
   useEffect(() => {
     isLockEnabled().then(setLockEnabled);
@@ -87,33 +93,64 @@ export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: Setti
         initial="hidden"
         animate="visible"
       >
-        {/* Theme Section */}
-        <motion.div variants={staggerItem} className="rounded-2xl border border-border/30 bg-surface-card p-4">
-          <div className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-text-muted font-mono">
-            Theme
+        {/* Theme & Sensory Section */}
+        <motion.div variants={staggerItem} className="rounded-2xl border border-border bg-surface-card p-4 space-y-4">
+          <div>
+            <div className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-text-muted font-mono">
+              Appearance
+            </div>
+            <div className="flex rounded-xl bg-surface-elevated p-1 border border-border/30">
+              {THEMES.map((t) => {
+                const Icon = t.icon;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => {
+                      haptic.light();
+                      setTheme(t.id);
+                    }}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-all duration-200 ${
+                      theme === t.id
+                        ? 'bg-primary text-white shadow-sm'
+                        : 'text-text-muted hover:text-text-secondary'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div className="flex rounded-xl bg-surface-elevated p-1 border border-border/30">
-            {THEMES.map((t) => {
-              const Icon = t.icon;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => {
-                    haptic.light();
-                    setTheme(t.id);
-                  }}
-                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-all duration-200 ${
-                    theme === t.id
-                      ? 'bg-primary text-surface-base shadow-sm'
-                      : 'text-text-muted hover:text-text-secondary'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
-          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              setSoundEnabled(next);
+              haptic.light();
+              if (next) sound.checkIn();
+            }}
+            className="flex w-full items-center justify-between rounded-xl p-3 text-left hover:bg-surface-elevated transition-colors border-t border-border/50 pt-4"
+          >
+            <div className="flex items-center gap-3">
+              {soundOn ? (
+                <Volume2 className="h-4 w-4 text-primary" />
+              ) : (
+                <VolumeX className="h-4 w-4 text-text-muted" />
+              )}
+              <div>
+                <span className="block text-sm text-text-primary">Tactile Sound Effects</span>
+                <span className="block text-[11px] text-text-muted">
+                  Subtle Web Audio chimes on check-in and timer completion
+                </span>
+              </div>
+            </div>
+            <div className={`h-5 w-9 rounded-full transition-colors ${soundOn ? 'bg-primary' : 'bg-surface-elevated border border-border'}`}>
+              <div className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform mt-0.5 ${soundOn ? 'translate-x-4.5' : 'translate-x-0.5'}`} />
+            </div>
+          </button>
         </motion.div>
 
         {/* Data Section */}
@@ -193,6 +230,65 @@ export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: Setti
               </div>
               <ChevronRight className="h-4 w-4 text-text-muted" />
             </button>
+
+            <button
+              disabled={seedingSample}
+              onClick={async () => {
+                setSeedingSample(true);
+                haptic.success();
+                try {
+                  const { seedSampleData } = await import('../utils/sample-data');
+                  await seedSampleData();
+                  onImport?.();
+                  showToast('Loaded 120-day sample workspace');
+                } finally {
+                  setSeedingSample(false);
+                }
+              }}
+              className="flex w-full items-center justify-between rounded-xl p-3 text-left hover:bg-surface-elevated transition-colors disabled:opacity-50"
+            >
+              <div className="flex items-center gap-3">
+                <Sparkles className="h-4 w-4 text-primary" />
+                <div>
+                  <span className="block text-sm text-text-primary">
+                    {seedingSample ? 'Loading sample data...' : 'Load Sample Workspace'}
+                  </span>
+                  <span className="block text-[11px] text-text-muted">
+                    Populate 5 habits with 120 days of realistic history
+                  </span>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-text-muted" />
+            </button>
+
+            <button
+              onClick={async () => {
+                if (!confirmReset) {
+                  setConfirmReset(true);
+                  setTimeout(() => setConfirmReset(false), 4000);
+                  return;
+                }
+                haptic.heavy();
+                await clearAllData();
+                setConfirmReset(false);
+                onImport?.();
+                showToast('All local data cleared');
+                setTimeout(() => window.location.reload(), 600);
+              }}
+              className={`flex w-full items-center justify-between rounded-xl p-3 text-left transition-colors ${
+                confirmReset
+                  ? 'bg-error/15 text-error'
+                  : 'hover:bg-surface-elevated text-text-primary'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Trash2 className={`h-4 w-4 ${confirmReset ? 'text-error' : 'text-coral'}`} />
+                <span className={`text-sm font-medium ${confirmReset ? 'text-error' : 'text-coral'}`}>
+                  {confirmReset ? 'Tap again to permanently erase all data' : 'Reset All Data'}
+                </span>
+              </div>
+              <ChevronRight className="h-4 w-4 text-text-muted" />
+            </button>
           </div>
 
           {importStatus && (
@@ -234,6 +330,32 @@ export function SettingsPanel({ onShowCategories, onShowAbout, onImport }: Setti
                 <div className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform mt-0.5 ${lockEnabled ? 'translate-x-4.5' : 'translate-x-0.5'}`} />
               </div>
             </button>
+          </div>
+        </motion.div>
+
+        {/* Keyboard Shortcuts (Desktop) */}
+        <motion.div variants={staggerItem} className="hidden sm:block rounded-2xl border border-border bg-surface-card p-4">
+          <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-widest text-text-muted font-mono">
+            <Keyboard className="h-3.5 w-3.5" />
+            Keyboard Shortcuts
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+            <div className="flex items-center justify-between rounded-xl bg-surface-elevated px-3 py-2">
+              <span className="text-text-secondary">Command Menu</span>
+              <kbd className="rounded bg-surface-card border border-border px-1.5 py-0.5 font-mono text-[10px] text-text-primary">⌘K</kbd>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-surface-elevated px-3 py-2">
+              <span className="text-text-secondary">New Habit</span>
+              <kbd className="rounded bg-surface-card border border-border px-1.5 py-0.5 font-mono text-[10px] text-text-primary">N</kbd>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-surface-elevated px-3 py-2">
+              <span className="text-text-secondary">Switch Tabs</span>
+              <kbd className="rounded bg-surface-card border border-border px-1.5 py-0.5 font-mono text-[10px] text-text-primary">1–5</kbd>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-surface-elevated px-3 py-2">
+              <span className="text-text-secondary">Close Modal</span>
+              <kbd className="rounded bg-surface-card border border-border px-1.5 py-0.5 font-mono text-[10px] text-text-primary">Esc</kbd>
+            </div>
           </div>
         </motion.div>
 

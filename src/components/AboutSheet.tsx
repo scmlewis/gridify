@@ -103,7 +103,7 @@ export function AboutSheet({ isOpen, onClose }: AboutSheetProps) {
           </div>
 
           <div className="border-t border-border/50 pt-4 flex items-center justify-between text-xs text-text-muted">
-            <span>v0.0.0</span>
+            <span>v1.0.0</span>
             <span>MIT License</span>
           </div>
         </div>

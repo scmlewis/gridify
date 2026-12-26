@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Grid3x3 } from 'lucide-react';
+import { Grid3x3, Share2 } from 'lucide-react';
 import { ContributionGrid } from './ContributionGrid';
 import { HabitIcon } from './icons';
 import { EmptyState } from './EmptyState';
 import { HabitDetailSheet } from './HabitDetailSheet';
 import { HabitCard } from './HabitCard';
+import { ShareCardModal } from './ShareCardModal';
 import { getHabits, getHabitLogs, getAllLogsForDateRange, reorderHabits, archiveHabit, unarchiveHabit, getArchivedHabits } from '../db';
 import type { Habit } from '../db';
 import { getGridStartDate } from '../utils/grid-math';
@@ -37,6 +38,12 @@ export function GridsTab({ refreshTrigger, onRefresh: _onRefresh }: GridsTabProp
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [archivedHabits, setArchivedHabits] = useState<Habit[]>([]);
   const [showArchived, setShowArchived] = useState(false);
+  const [showShareOverall, setShowShareOverall] = useState(false);
+  const [gridRange, setGridRange] = useState<'3M' | '6M' | '1Y'>('6M');
+
+  const gridWeeks = gridRange === '3M' ? 13 : gridRange === '6M' ? 26 : 53;
+  const gridCellSize = gridRange === '3M' ? 16 : gridRange === '6M' ? 13 : 11;
+  const cardCellSize = gridRange === '3M' ? 15 : gridRange === '6M' ? 12 : 10;
 
   const requestRefresh = useCallback((habitId?: string) => {
     if (habitId) {
@@ -212,11 +219,41 @@ export function GridsTab({ refreshTrigger, onRefresh: _onRefresh }: GridsTabProp
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl bg-surface-card p-4 border border-border/60" style={{ boxShadow: '0 4px 16px rgba(43, 168, 162, 0.08)' }}>
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-muted">Overall Activity</div>
-        <p className="mb-3 text-[11px] text-text-muted">Your combined check-ins across all habits. Darker cells = more activity.</p>
+      <div className="card-terminal p-5">
+        <div className="flex items-start justify-between gap-3 mb-2">
+          <div>
+            <div className="label-terminal">Overall Activity</div>
+            <p className="mt-1 text-xs text-text-muted">Combined check-ins across all habits. Brighter cells mean higher intensity.</p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex items-center rounded-lg bg-surface-elevated border border-border p-0.5">
+              {(['3M', '6M', '1Y'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setGridRange(r)}
+                  className={`rounded-md px-2 py-1 text-[11px] font-mono font-semibold transition-colors ${
+                    gridRange === r
+                      ? 'bg-primary text-white shadow-sm'
+                      : 'text-text-muted hover:text-text-primary'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowShareOverall(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-text-primary hover:border-primary/50 hover:text-primary transition-colors shrink-0"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Share</span>
+            </button>
+          </div>
+        </div>
         <div className="flex items-center gap-1.5 mb-3 justify-end">
-          <span className="text-[10px] text-text-muted">Less</span>
+          <span className="text-[10px] font-mono text-text-muted">Less</span>
           {[0, 1, 2, 3, 4].map((level) => {
             const classes = ['rounded-sm', 'w-2.5', 'h-2.5'];
             if (level === 0) classes.push('bg-primary-bg');
@@ -226,12 +263,12 @@ export function GridsTab({ refreshTrigger, onRefresh: _onRefresh }: GridsTabProp
             else if (level === 4) classes.push('bg-accent-gold');
             return <div key={level} className={classes.join(' ')} />;
           })}
-          <span className="text-[10px] text-text-muted">More</span>
+          <span className="text-[10px] font-mono text-text-muted">More</span>
         </div>
-        <ContributionGrid logs={globalLogs} cellSize={11} cellGap={2} showLegend={false} />
+        <ContributionGrid logs={globalLogs} cellSize={gridCellSize} cellGap={gridRange === '3M' ? 4 : gridRange === '6M' ? 3 : 2} weeks={gridWeeks} showLegend={false} />
       </div>
 
-      <div className="sticky top-[52px] z-30 bg-surface-base py-3 -mx-4 px-4 border-b border-border/30">
+      <div className="sticky top-[57px] z-30 bg-surface-base/90 backdrop-blur-md py-3 -mx-4 px-4 border-b border-border/60">
         <div className="flex flex-wrap gap-2">
         <button
           onClick={() => setActiveCategory('All')}
@@ -272,6 +309,8 @@ export function GridsTab({ refreshTrigger, onRefresh: _onRefresh }: GridsTabProp
               onDrop={handleDrop}
               onDragLeave={handleDragLeave}
               isDropTarget={overId === habit.id && draggedId !== habit.id}
+              weeks={gridWeeks}
+              cellSize={cardCellSize}
               refreshSignal={refreshHabitId === habit.id ? `${refreshNonce}:${habit.id}` : undefined}
             />
           ))}
@@ -298,7 +337,7 @@ export function GridsTab({ refreshTrigger, onRefresh: _onRefresh }: GridsTabProp
               {archivedHabits.map(habit => (
                 <div
                   key={habit.id}
-                  className="flex items-center gap-3 px-3 py-2 rounded-xl bg-white/3 border border-white/5 opacity-60"
+                  className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-surface-card border border-border opacity-75"
                 >
                   {habit.icon && <HabitIcon name={habit.icon} size={14} className="text-text-muted" />}
                   <span className="flex-1 text-sm text-text-primary truncate">{habit.name}</span>
@@ -332,6 +371,16 @@ export function GridsTab({ refreshTrigger, onRefresh: _onRefresh }: GridsTabProp
           await refreshAll();
         }}
         onRefresh={() => requestRefresh(selectedHabit?.id)}
+      />
+      <ShareCardModal
+        isOpen={showShareOverall}
+        onClose={() => setShowShareOverall(false)}
+        data={{
+          title: 'Overall Consistency',
+          subtitle: `${habits.length} active habits tracked on Gridify`,
+          accentColor: '#10b981',
+          logs: globalLogs,
+        }}
       />
     </div>
   );

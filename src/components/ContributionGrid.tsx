@@ -9,6 +9,10 @@ export interface ContributionGridProps {
   showLabels?: boolean;
   showLegend?: boolean;
   color?: string;
+  /** Number of weeks to display (default 53 = 1 year; 26 = 6M; 13 = 3M). */
+  weeks?: number;
+  /** When provided, clicking any non-future cell toggles/edits that day. */
+  onCellToggle?: (dateStr: string, currentValue: number) => void;
 }
 
 const LEVEL_CLASSES: Record<number, string> = {
@@ -70,11 +74,11 @@ function hslToHex(h: number, s: number, l: number): string {
 function generateColorScale(baseColor: string): string[] {
   const { h, s } = hexToHsl(baseColor);
   return [
-    'rgba(5, 150, 105, 0.12)',
-    hslToHex(h, Math.max(s, 0.5), 0.45),
-    hslToHex(h, Math.max(s, 0.6), 0.55),
-    hslToHex(h, Math.max(s, 0.7), 0.65),
-    hslToHex(h, Math.min(1, Math.max(s, 0.8) * 1.1), 0.75),
+    'var(--color-primary-bg)',
+    hslToHex(h, Math.max(s, 0.5), 0.35),
+    hslToHex(h, Math.max(s, 0.6), 0.46),
+    hslToHex(h, Math.max(s, 0.7), 0.56),
+    hslToHex(h, Math.min(1, Math.max(s, 0.8) * 1.1), 0.68),
   ];
 }
 
@@ -100,22 +104,28 @@ export function ContributionGrid({
   showLabels = true,
   showLegend = true,
   color,
+  weeks = 53,
+  onCellToggle,
 }: ContributionGridProps) {
   const colorScale = useMemo(() => (color ? generateColorScale(color) : null), [color]);
-  const startDate = useMemo(() => getGridStartDate(), []);
+  const startDate = useMemo(() => {
+    const fullStart = getGridStartDate();
+    if (weeks >= 53) return fullStart;
+    return addDays(fullStart, (53 - weeks) * 7);
+  }, [weeks]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const todayStr = formatDate(new Date());
   const [selectedCell, setSelectedCell] = useState<string | null>(null);
   const [hoveredCell, setHoveredCell] = useState<string | null>(null);
-  const hasScrolledRef = useRef(false);
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el && !hasScrolledRef.current) {
-      el.scrollLeft = el.scrollWidth;
-      hasScrolledRef.current = true;
+    if (el) {
+      requestAnimationFrame(() => {
+        el.scrollLeft = el.scrollWidth;
+      });
     }
-  }, [logs]);
+  }, [logs, weeks]);
 
   const cells = useMemo(() => {
     const grid: {
@@ -129,7 +139,7 @@ export function ContributionGrid({
     }[] = [];
 
     for (let day = 0; day < 7; day++) {
-      for (let week = 0; week < 53; week++) {
+      for (let week = 0; week < weeks; week++) {
         const date = addDays(startDate, week * 7 + day);
         const dateStr = formatDate(date);
         const value = logs.get(dateStr) ?? 0;
@@ -148,30 +158,43 @@ export function ContributionGrid({
     }
 
     return grid;
-  }, [startDate, logs, todayStr]);
+  }, [startDate, logs, todayStr, weeks]);
 
   const monthLabels = useMemo(() => {
     const labels: { month: string; col: number }[] = [];
     let lastMonth = -1;
+    let lastCol = -10;
+    const minColsApart = Math.max(2, Math.ceil(30 / (cellSize + cellGap)));
 
-    for (let week = 0; week < 53; week++) {
+    for (let week = 0; week < weeks; week++) {
       const weekStart = addDays(startDate, week * 7);
       const month = weekStart.getMonth();
 
       if (month !== lastMonth) {
-        labels.push({ month: MONTH_ABBRS[month], col: week });
+        if (week - lastCol >= minColsApart) {
+          labels.push({ month: MONTH_ABBRS[month], col: week });
+          lastCol = week;
+        }
         lastMonth = month;
       }
     }
 
     return labels;
-  }, [startDate]);
+  }, [startDate, weeks, cellSize, cellGap]);
 
   const labelWidth = showLabels ? 28 : 0;
 
-  const handleCellClick = useCallback((cellKey: string) => {
-    setSelectedCell(prev => prev === cellKey ? null : cellKey);
-  }, []);
+  const handleCellClick = useCallback(
+    (cellKey: string, value: number, isFuture: boolean) => {
+      if (isFuture) return;
+      if (onCellToggle) {
+        onCellToggle(cellKey, value);
+        return;
+      }
+      setSelectedCell((prev) => (prev === cellKey ? null : cellKey));
+    },
+    [onCellToggle]
+  );
 
   // Resolve the active cell (selected or hovered) so we can render a single
   // shared tooltip instead of one hidden tooltip node per cell.
@@ -240,7 +263,7 @@ export function ContributionGrid({
           <div
             className="relative grid shrink-0"
             style={{
-              gridTemplateColumns: `repeat(53, ${cellSize}px)`,
+              gridTemplateColumns: `repeat(${weeks}, ${cellSize}px)`,
               gridTemplateRows: `repeat(7, ${cellSize}px)`,
               gap: `${cellGap}px`,
             }}
@@ -252,8 +275,12 @@ export function ContributionGrid({
                   key={cell.key}
                   onMouseEnter={() => setHoveredCell(cell.key)}
                   onMouseLeave={() => setHoveredCell(prev => prev === cell.key ? null : prev)}
-                  onClick={() => handleCellClick(cell.key)}
-                  className={`relative rounded-sm cursor-default ${cell.isFuture ? 'opacity-25' : ''} ${levelClass}`}
+                  onClick={() => handleCellClick(cell.key, cell.value, cell.isFuture)}
+                  className={`relative rounded-sm transition-transform ${
+                    onCellToggle && !cell.isFuture
+                      ? 'cursor-pointer hover:scale-125 hover:z-10 hover:ring-1 hover:ring-white/40'
+                      : 'cursor-default'
+                  } ${cell.isFuture ? 'opacity-25' : ''} ${levelClass}`}
                   style={{
                     width: cellSize,
                     height: cellSize,
@@ -275,6 +302,11 @@ export function ContributionGrid({
                 <span className="ml-1.5 text-text-secondary">
                   {LEVEL_LABELS[activeCell.level]}
                 </span>
+                {onCellToggle && (
+                  <span className="ml-1.5 text-primary font-mono text-[10px]">
+                    · click to toggle
+                  </span>
+                )}
               </div>
             )}
           </div>

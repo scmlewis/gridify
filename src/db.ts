@@ -2,6 +2,8 @@ import Dexie from 'dexie';
 import { nanoid } from 'nanoid';
 import { formatDate, addDays } from './utils/date-utils';
 
+export type TimeOfDay = 'morning' | 'afternoon' | 'evening' | 'anytime';
+
 export interface Habit {
   id: string;
   name: string;
@@ -17,6 +19,10 @@ export interface Habit {
   targetValue?: number;
   color?: string;
   icon?: string;
+  /** Optional routine trigger/cue (e.g. "After morning coffee"). */
+  cue?: string;
+  /** Optional time-of-day routine bucket. */
+  timeOfDay?: TimeOfDay;
 }
 
 export interface HabitLog {
@@ -24,6 +30,8 @@ export interface HabitLog {
   habitId: string;
   date: string;
   value: number;
+  /** Optional 1-line reflection note for this check-in. */
+  note?: string;
 }
 
 export interface Category {
@@ -177,6 +185,8 @@ export interface CreateHabitOptions {
   targetValue?: number;
   color?: string;
   icon?: string;
+  cue?: string;
+  timeOfDay?: TimeOfDay;
 }
 
 export async function createHabit(nameOrOptions: string | CreateHabitOptions): Promise<string> {
@@ -200,10 +210,20 @@ export async function createHabit(nameOrOptions: string | CreateHabitOptions): P
     unit: options.unit ?? '',
     targetFrequency: options.targetFrequency ?? 'daily',
     targetValue: options.targetValue ?? 1,
-    color: options.color ?? '#2BA8A2',
-    icon: options.icon ?? undefined
+    color: options.color ?? '#10b981',
+    icon: options.icon ?? undefined,
+    cue: options.cue ?? undefined,
+    timeOfDay: options.timeOfDay ?? 'anytime'
   });
   return id;
+}
+
+export async function clearAllData(): Promise<void> {
+  await db.transaction('rw', db.table('habits'), db.table('habitLogs'), db.table('userProfile'), async () => {
+    await db.table('habits').clear();
+    await db.table('habitLogs').clear();
+    await db.table('userProfile').clear();
+  });
 }
 
 export async function updateHabit(id: string, updates: Partial<Omit<Habit, 'id' | 'createdAt'>>): Promise<void> {
@@ -285,7 +305,7 @@ export async function getHabit(id: string): Promise<Habit | undefined> {
   return await db.table('habits').get(id) as Habit | undefined;
 }
 
-export async function logCheckIn(habitId: string, date: string, value: number = 1): Promise<string> {
+export async function logCheckIn(habitId: string, date: string, value: number = 1, note?: string): Promise<string> {
   // Read-then-write must be atomic, otherwise a double-tap or a second tab
   // can insert two rows for the same habit/day.
   return db.transaction('rw', db.table('habitLogs'), async () => {
@@ -293,12 +313,28 @@ export async function logCheckIn(habitId: string, date: string, value: number = 
       .where('[habitId+date]').equals([habitId, date])
       .first();
     if (existing) {
-      await db.table('habitLogs').update(existing.id, { value });
+      const updates: Partial<HabitLog> = { value };
+      if (note !== undefined) updates.note = note.trim() || undefined;
+      await db.table('habitLogs').update(existing.id, updates);
       return existing.id as string;
     }
     const id = nanoid();
-    await db.table('habitLogs').add({ id, habitId, date, value });
+    await db.table('habitLogs').add({ id, habitId, date, value, ...(note?.trim() ? { note: note.trim() } : {}) });
     return id;
+  });
+}
+
+export async function updateCheckInNote(habitId: string, date: string, note: string): Promise<void> {
+  await db.transaction('rw', db.table('habitLogs'), async () => {
+    const existing = await db.table('habitLogs')
+      .where('[habitId+date]').equals([habitId, date])
+      .first();
+    const trimmed = note.trim() || undefined;
+    if (existing) {
+      await db.table('habitLogs').update(existing.id, { note: trimmed });
+    } else if (trimmed) {
+      await db.table('habitLogs').add({ id: nanoid(), habitId, date, value: 1, note: trimmed });
+    }
   });
 }
 

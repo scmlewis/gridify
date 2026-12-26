@@ -62,7 +62,7 @@ export function InsightsPanel({ habits, habitGrids, globalLogs }: InsightsPanelP
     }
 
     if (bestA && bestB && bestPBA > 0.5) {
-      return `You're ${Math.round(bestPBA * 100)}% more likely to do ${bestB.name} on days you ${bestA.name}`;
+      return `You're ${Math.round(bestPBA * 100)}% more likely to complete ${bestB.name} on days you complete ${bestA.name}`;
     }
     return null;
   };
@@ -114,7 +114,7 @@ export function InsightsPanel({ habits, habitGrids, globalLogs }: InsightsPanelP
   if (insights.length === 0) return null;
 
   return (
-    <div className="rounded-xl bg-surface-card border border-border/60 p-4 space-y-2" style={{ boxShadow: '0 4px 16px rgba(43, 168, 162, 0.08)' }}>
+    <div className="space-y-3">
       <div className="flex items-center gap-2">
         <Sparkles className="h-4 w-4 text-accent-gold" />
         <span className="text-sm font-bold text-text-primary font-display">Insights</span>

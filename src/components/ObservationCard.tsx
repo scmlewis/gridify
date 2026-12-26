@@ -10,7 +10,7 @@ export function ObservationCard({ observations, title = 'Observations' }: Observ
   if (observations.length === 0) return null;
 
   return (
-    <div className="rounded-xl bg-surface-card border border-border/60 p-4 space-y-3" style={{ boxShadow: '0 4px 16px rgba(43, 168, 162, 0.06)' }}>
+    <div className="card-terminal p-5 space-y-3">
       <div className="flex items-center gap-2">
         <Lightbulb className="h-4 w-4 text-accent-gold" />
         <span className="text-sm font-bold text-text-primary">{title}</span>

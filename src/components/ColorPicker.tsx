@@ -1,16 +1,16 @@
 const PRESET_COLORS = [
-  { name: 'Ruby', value: '#E74C3C' },
-  { name: 'Coral', value: '#EF6C4A' },
-  { name: 'Gold', value: '#FFD23F' },
-  { name: 'Lime', value: '#A8E635' },
-  { name: 'Green', value: '#27AE60' },
-  { name: 'Teal', value: '#2BA8A2' },
-  { name: 'Sky', value: '#5DADE2' },
-  { name: 'Ocean', value: '#2980B9' },
+  { name: 'Emerald', value: '#10b981' },
+  { name: 'Teal', value: '#14b8a6' },
+  { name: 'Sky', value: '#38bdf8' },
+  { name: 'Ocean', value: '#3b82f6' },
   { name: 'Indigo', value: '#6366f1' },
-  { name: 'Purple', value: '#9B59B6' },
-  { name: 'Pink', value: '#E84393' },
-  { name: 'Rose', value: '#FD79A8' },
+  { name: 'Purple', value: '#a855f7' },
+  { name: 'Rose', value: '#f43f5e' },
+  { name: 'Coral', value: '#ef6c4a' },
+  { name: 'Amber', value: '#f59e0b' },
+  { name: 'Lime', value: '#84cc16' },
+  { name: 'Pink', value: '#ec4899' },
+  { name: 'Slate', value: '#64748b' },
 ];
 
 interface ColorPickerProps {

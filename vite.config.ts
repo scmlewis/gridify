@@ -55,8 +55,8 @@ export default defineConfig(({ mode }) => {
         name: 'Gridify',
         short_name: 'Gridify',
         description: 'A high-density habit tracker with contribution grid',
-        theme_color: '#111827',
-        background_color: '#111827',
+        theme_color: '#090a0c',
+        background_color: '#090a0c',
         display: 'standalone',
         icons: [
           { src: '/gridify/favicon.svg', sizes: '192x192', type: 'image/svg+xml' },

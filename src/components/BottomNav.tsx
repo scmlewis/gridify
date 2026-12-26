@@ -15,7 +15,10 @@ export function BottomNav({ activeTab, onTabChange }: BottomNavProps) {
   ];
 
   return (
-    <nav className="fixed z-40 bottom-4 left-1/2 right-auto w-max -translate-x-1/2 rounded-full border border-border/60 bg-surface-elevated/90 backdrop-blur-md shadow-lg shadow-black/30 safe-area-pb md:bottom-6 md:px-1">
+    <nav
+      aria-label="Primary navigation"
+      className="md:hidden fixed z-40 bottom-4 left-1/2 right-auto w-max -translate-x-1/2 rounded-full border border-border bg-surface-card/90 backdrop-blur-xl shadow-xl shadow-black/20 safe-area-pb"
+    >
       <div className="mx-auto flex w-full max-w-md items-center justify-center gap-1.5 px-3 py-1.5 md:gap-2">
         {tabs.map((tab) => {
           const Icon = tab.icon;

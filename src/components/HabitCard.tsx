@@ -2,14 +2,12 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Check, Circle, Snowflake, Archive, Flame } from 'lucide-react';
 import { ContributionGrid } from './ContributionGrid';
 import { HabitIcon } from './icons';
-import { Confetti } from './Confetti';
-import { Toast } from './Toast';
-import { AchievementToast } from './AchievementToast';
 import { getHabitLogs, logCheckIn, removeCheckIn, applyStreakFreeze, canApplyStreakFreeze, getHabit } from '../db';
 import { getGridStartDate } from '../utils/grid-math';
 import { formatDate, addDays } from '../utils/date-utils';
 import { calculateStreak, calculateMomentum, getMilestone } from '../utils/streak';
-import { processCheckIn, type Achievement } from '../utils/gamification';
+import { processCheckIn } from '../utils/gamification';
+import { useFeedback } from '../hooks/useFeedback';
 import { haptic } from '../utils/haptics';
 import type { Habit } from '../types';
 
@@ -23,6 +21,8 @@ interface HabitCardProps {
   onDrop?: (e: React.DragEvent, habitId: string) => void;
   onDragLeave?: () => void;
   isDropTarget?: boolean;
+  weeks?: number;
+  cellSize?: number;
   // Opaque key that changes only when THIS card should reload its logs
   // (e.g. after its own check-in/undo/delete). It must NOT be a global
   // refresh trigger shared across all cards.
@@ -33,7 +33,8 @@ function triggerHaptic() {
   haptic.light();
 }
 
-export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, onDragOver, onDrop, onDragLeave, isDropTarget, refreshSignal }: HabitCardProps) {
+export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, onDragOver, onDrop, onDragLeave, isDropTarget, weeks = 53, cellSize = 10, refreshSignal }: HabitCardProps) {
+  const { showToast, showAchievement, triggerConfetti } = useFeedback();
   const [logs, setLogs] = useState<Map<string, number>>(new Map());
   const [todayChecked, setTodayChecked] = useState(false);
   const streak = useMemo(() => calculateStreak(logs), [logs]);
@@ -41,7 +42,6 @@ export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, on
   const [freezesUsed, setFreezesUsed] = useState(0);
   const [maxFreezes, setMaxFreezes] = useState(2);
   const [canFreeze, setCanFreeze] = useState(false);
-  const [showConfetti, setShowConfetti] = useState(false);
   const [milestone, setMilestone] = useState<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
@@ -51,11 +51,9 @@ export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, on
     const m = getMilestone(streak);
     if (m && m !== milestone) {
       setMilestone(m);
-      setShowConfetti(true);
+      triggerConfetti();
     }
-  }, [streak, milestone]);
-  const [toast, setToast] = useState<{ message: string; action?: { label: string; onClick: () => void } } | null>(null);
-  const [currentAchievement, setCurrentAchievement] = useState<Achievement | null>(null);
+  }, [streak, milestone, triggerConfetti]);
   const [streakAnimating, setStreakAnimating] = useState(false);
   const [rippleKey, setRippleKey] = useState(0);
   const [justChecked, setJustChecked] = useState(false);
@@ -132,9 +130,9 @@ export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, on
           : ''
       : '';
 
-    setToast({
-      message: isFirstCheckIn ? 'First square! They add up.' : `${newChecked ? 'Checked in!' : 'Unchecked'}${streakMsg}`,
-      action: {
+    showToast(
+      isFirstCheckIn ? 'First square! They add up.' : `${newChecked ? 'Checked in' : 'Unchecked'}${streakMsg}`,
+      {
         label: 'Undo',
         onClick: async () => {
           const wasChecked = todayCheckedRef.current;
@@ -155,8 +153,8 @@ export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, on
           }
           onCheckIn?.();
         },
-      },
-    });
+      }
+    );
 
     try {
       if (newChecked) {
@@ -175,14 +173,11 @@ export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, on
       if (newChecked) {
         const result = await processCheckIn(habit.id);
         if (result.newAchievements.length > 0) {
-          setToast(null);
-          setCurrentAchievement(result.newAchievements[0]);
+          showAchievement(result.newAchievements[0]);
         }
         if (result.leveledUp) {
-          setCurrentAchievement(null);
-          setToast({
-            message: `Level up! You're now level ${result.newLevel}`,
-          });
+          triggerConfetti();
+          showToast(`Level ${result.newLevel} reached`);
         }
       }
       if (newStreak > streak) {
@@ -193,7 +188,7 @@ export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, on
       console.error('Gamification processing failed:', err);
     }
     onCheckIn?.();
-  }, [todayChecked, logs, todayStr, habit.id, onCheckIn, streak]);
+  }, [todayChecked, logs, todayStr, habit.id, onCheckIn, streak, showToast, showAchievement, triggerConfetti]);
 
   const handleFreeze = useCallback(async () => {
     if (freezesUsed >= maxFreezes || !canFreeze) return;
@@ -201,11 +196,11 @@ export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, on
     if (result.success) {
       setFreezesUsed((prev) => prev + 1);
       setCanFreeze(false);
-      setToast({ message: 'Streak freeze applied' });
+      showToast('Streak freeze applied');
     } else if (result.reason) {
-      setToast({ message: result.reason });
+      showToast(result.reason);
     }
-  }, [habit.id, freezesUsed, maxFreezes, canFreeze]);
+  }, [habit.id, freezesUsed, maxFreezes, canFreeze, showToast]);
 
   const handleArchive = useCallback(async () => {
     if (!confirmArchive) {
@@ -239,16 +234,6 @@ export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, on
   };
 
   return (
-    <>
-      {showConfetti && <Confetti trigger={true} onComplete={() => setShowConfetti(false)} />}
-      <AchievementToast achievement={currentAchievement} onDismiss={() => setCurrentAchievement(null)} />
-      {toast && (
-        <Toast
-          message={toast.message}
-          action={toast.action}
-          onDismiss={() => setToast(null)}
-        />
-      )}
       <div
         draggable={true}
         onDragStart={handleDragStart}
@@ -257,7 +242,7 @@ export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, on
         onDragEnd={handleDragEnd}
         onDragLeave={onDragLeave}
         onClick={() => onTap?.(habit)}
-        className={`relative overflow-hidden rounded-3xl bg-surface-card p-5 border border-white/5 transition-all duration-200 hover:border-primary/30 hover:shadow-xl hover:shadow-primary/5 active:scale-[0.98] shadow-xl ${onTap ? 'cursor-pointer' : ''} ${isDragging ? 'opacity-50 scale-[0.98]' : ''} ${isDropTarget ? 'ring-2 ring-primary/50' : ''}`}
+        className={`relative overflow-hidden card-terminal p-5 transition-all duration-200 hover:border-primary/40 active:scale-[0.99] ${onTap ? 'cursor-pointer' : ''} ${isDragging ? 'opacity-50 scale-[0.98]' : ''} ${isDropTarget ? 'ring-2 ring-primary/50' : ''}`}
         style={{ borderLeft: `3px solid ${habit.color ?? '#10b981'}` }}
       >
         <div className="absolute -right-8 -top-8 h-24 w-24 rounded-full bg-primary/5 blur-2xl pointer-events-none" />
@@ -344,9 +329,8 @@ export function HabitCard({ habit, onArchived, onCheckIn, onTap, onDragStart, on
           </div>
         </div>
         <div className="mt-3">
-          <ContributionGrid logs={logs} cellSize={10} cellGap={2} showLegend={false} color={habit.color} />
+          <ContributionGrid logs={logs} cellSize={cellSize} cellGap={weeks <= 13 ? 4 : weeks <= 26 ? 3 : 2} weeks={weeks} showLegend={false} color={habit.color} />
         </div>
       </div>
-    </>
   );
 }

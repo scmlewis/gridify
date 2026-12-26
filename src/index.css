@@ -5,27 +5,29 @@
   --font-display: 'Space Grotesk', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
-  --color-surface-base: #0a0a0a;
-  --color-surface-card: #111111;
-  --color-surface-elevated: #1a1a1a;
+  --color-surface-base: #090a0c;
+  --color-surface-card: #111317;
+  --color-surface-elevated: #181b20;
+  --color-surface-hover: #20242c;
   --color-primary: #10b981;
   --color-primary-light: #34d399;
   --color-primary-dark: #059669;
-  --color-primary-bg: rgba(16, 185, 129, 0.1);
-  --color-accent-gold: #FFD23F;
-  --color-accent-light: #FFE47A;
-  --color-accent-dark: #E6B800;
+  --color-primary-bg: rgba(16, 185, 129, 0.12);
+  --color-accent-gold: #F5B82E;
+  --color-accent-light: #FCD34D;
+  --color-accent-dark: #D97706;
   --color-coral: #EF6C4A;
   --color-coral-light: #FF8A6A;
   --color-cream: #FFF8E7;
-  --color-sky-blue: #5DADE2;
+  --color-sky-blue: #38BDF8;
   --color-accent-orange: #F97316;
   --color-success: #10b981;
   --color-error: #EF4444;
-  --color-text-primary: #f5f5f5;
-  --color-text-secondary: #a1a1aa;
-  --color-text-muted: #52525b;
-  --color-border: rgba(255, 255, 255, 0.05);
+  --color-text-primary: #f4f4f6;
+  --color-text-secondary: #9ca3af;
+  --color-text-muted: #6b7280;
+  --color-border: rgba(255, 255, 255, 0.08);
+  --color-border-subtle: rgba(255, 255, 255, 0.05);
 }
 
 :root {
@@ -33,13 +35,13 @@
   line-height: 1.5;
   font-weight: 500;
   color-scheme: dark;
-  color: #f5f5f5;
-  background-color: #0a0a0a;
+  color: #f4f4f6;
+  background-color: #090a0c;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  --nav-h: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  --nav-h: calc(4.75rem + env(safe-area-inset-bottom, 0px));
 
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
@@ -52,29 +54,34 @@
 
 /* Light theme */
 [data-theme="light"] {
-  --color-surface-base: #fafafa;
+  --color-surface-base: #f6f8fa;
   --color-surface-card: #ffffff;
-  --color-surface-elevated: #f5f5f5;
-  --color-primary: #059669;
-  --color-primary-light: #10b981;
-  --color-primary-dark: #047857;
-  --color-primary-bg: rgba(5, 150, 105, 0.08);
-  --color-text-primary: #18181b;
-  --color-text-secondary: #71717a;
-  --color-text-muted: #a1a1aa;
-  --color-border: rgba(0, 0, 0, 0.08);
+  --color-surface-elevated: #eef2f6;
+  --color-surface-hover: #e2e8f0;
+  --color-primary: #047857;
+  --color-primary-light: #059669;
+  --color-primary-dark: #065f46;
+  --color-primary-bg: rgba(4, 120, 87, 0.1);
+  --color-text-primary: #0f172a;
+  --color-text-secondary: #334155;
+  --color-text-muted: #475569;
+  --color-border: rgba(15, 23, 42, 0.14);
+  --color-border-subtle: rgba(15, 23, 42, 0.08);
   color-scheme: light;
-  color: #18181b;
-  background-color: #fafafa;
+  color: #0f172a;
+  background-color: #f6f8fa;
 }
 
 /* OLED theme */
 [data-theme="oled"] {
   --color-surface-base: #000000;
-  --color-surface-card: #0a0a0a;
-  --color-surface-elevated: #111111;
+  --color-surface-card: #090a0c;
+  --color-surface-elevated: #121418;
+  --color-surface-hover: #1b1e24;
+  --color-border: rgba(255, 255, 255, 0.09);
+  --color-border-subtle: rgba(255, 255, 255, 0.05);
   color-scheme: dark;
-  color: #f5f5f5;
+  color: #f4f4f6;
   background-color: #000000;
 }
 
@@ -106,7 +113,7 @@ button:focus-visible {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Terminal aesthetic utilities */
+/* Studio surface utilities */
 .label-terminal {
   @apply text-[10px] font-semibold uppercase tracking-widest text-text-muted font-mono;
 }
@@ -116,7 +123,17 @@ button:focus-visible {
 }
 
 .card-terminal {
-  @apply rounded-3xl border border-white/5 bg-[#111];
+  @apply rounded-2xl border border-border bg-surface-card;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 24px -12px rgba(0, 0, 0, 0.28);
+}
+
+[data-theme="light"] .card-terminal {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+}
+
+/* Subtle emerald glow for primary CTAs */
+.shadow-emerald-glow {
+  box-shadow: 0 8px 24px -6px rgba(16, 185, 129, 0.45);
 }
 
 /* Ambient gradient for cards */

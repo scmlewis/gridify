@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
+import { ChevronRight, FolderOpen } from 'lucide-react';
 import { HabitRow } from './HabitRow';
 import { HabitIcon } from './icons';
-import { FolderOpen } from 'lucide-react';
 import type { Habit } from '../types';
 
 const STORAGE_KEY = 'habit-tracker-collapsed-categories';
@@ -22,10 +22,13 @@ function saveCollapsedCategories(collapsed: Set<string>) {
 interface CategoryGroupProps {
   categoryName: string;
   habits: Habit[];
+  completedHabitIds?: Set<string>;
   categoryIcon?: string;
   categoryColor?: string;
   onCheckIn?: () => void;
   onHabitTap?: (habit: Habit) => void;
+  onStartTimer?: (habit: Habit) => void;
+  onMoveHabit?: (habitId: string, direction: 'up' | 'down') => void;
   onDragStart?: (e: React.DragEvent, habitId: string) => void;
   onDragOver?: (e: React.DragEvent, habitId: string) => void;
   onDrop?: (e: React.DragEvent, habitId: string) => void;
@@ -40,17 +43,20 @@ interface CategoryGroupProps {
 export function CategoryGroup({
   categoryName,
   habits,
+  completedHabitIds,
   categoryIcon,
   categoryColor,
   onCheckIn,
   onHabitTap,
+  onStartTimer,
+  onMoveHabit,
   onDragStart,
   onDragOver,
   onDrop,
   refreshKey,
   dragOverHabitId,
   onDragLeave,
-  className,
+  className = '',
   style,
   date,
 }: CategoryGroupProps) {
@@ -60,56 +66,75 @@ export function CategoryGroup({
     setCollapsed((prev) => {
       const next = !prev;
       const set = getCollapsedCategories();
-      if (next) {
-        set.add(categoryName);
-      } else {
-        set.delete(categoryName);
-      }
+      if (next) set.add(categoryName);
+      else set.delete(categoryName);
       saveCollapsedCategories(set);
       return next;
     });
   }, [categoryName]);
 
   const displayName = categoryName === 'uncategorized' ? 'Uncategorized' : categoryName;
+  const doneCount = completedHabitIds
+    ? habits.filter((h) => completedHabitIds.has(h.id)).length
+    : 0;
+  const allDone = habits.length > 0 && doneCount === habits.length;
 
   return (
-    <div className={`rounded-3xl bg-surface-card border border-white/5 overflow-hidden shadow-xl ${className}`} style={style}>
+    <section
+      className={`space-y-1.5 ${className}`}
+      style={style}
+      aria-label={`${displayName} habits`}
+    >
       <button
+        type="button"
         onClick={toggle}
-        className="w-full flex items-center justify-between p-4 bg-white/3 hover:bg-white/5 border-b border-white/5 transition-colors"
+        aria-expanded={!collapsed}
+        className="w-full flex items-center justify-between px-1.5 py-1 text-left group"
       >
         <div className="flex items-center gap-2">
           {categoryColor && (
-            <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: categoryColor }} />
+            <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: categoryColor }} />
           )}
-          <span className="text-xl flex items-center justify-center">
+          <span className="flex items-center justify-center text-text-muted group-hover:text-text-secondary transition-colors">
             {categoryIcon ? (
-              <HabitIcon name={categoryIcon} size={20} />
+              <HabitIcon name={categoryIcon} size={14} />
             ) : (
-              <FolderOpen size={20} className="text-text-muted" />
+              <FolderOpen size={14} />
             )}
           </span>
-          <span className="text-xs font-mono font-bold uppercase tracking-widest text-text-secondary">
+          <span className="text-[11px] font-mono font-semibold uppercase tracking-widest text-text-muted group-hover:text-text-secondary transition-colors">
             {displayName}
           </span>
-          <span className="text-[10px] text-text-muted ml-0.5">{habits.length}</span>
+          {completedHabitIds ? (
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-semibold ${
+                allDone
+                  ? 'bg-primary/15 text-primary'
+                  : 'text-text-muted'
+              }`}
+            >
+              {doneCount}/{habits.length}
+            </span>
+          ) : (
+            <span className="text-[10px] font-mono text-text-muted">{habits.length}</span>
+          )}
         </div>
-        <svg
-          className={`h-4 w-4 text-text-muted transition-transform ${collapsed ? '' : 'rotate-90'}`}
-          viewBox="0 0 20 20"
-          fill="currentColor"
-        >
-          <path fillRule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clipRule="evenodd" />
-        </svg>
+        <ChevronRight
+          className={`h-3.5 w-3.5 text-text-muted transition-transform duration-200 ${collapsed ? '' : 'rotate-90'}`}
+        />
       </button>
+
       {!collapsed && (
-        <div className="divide-y divide-white/5">
-          {habits.map((habit) => (
-            <HabitRow 
-              key={habit.id} 
-              habit={habit} 
-              onCheckIn={onCheckIn} 
+        <div className="rounded-2xl bg-surface-card border border-border/80 divide-y divide-border/50 overflow-hidden">
+          {habits.map((habit, idx) => (
+            <HabitRow
+              key={habit.id}
+              habit={habit}
+              onCheckIn={onCheckIn}
               onTap={onHabitTap}
+              onStartTimer={onStartTimer}
+              onMoveUp={idx > 0 && onMoveHabit ? () => onMoveHabit(habit.id, 'up') : undefined}
+              onMoveDown={idx < habits.length - 1 && onMoveHabit ? () => onMoveHabit(habit.id, 'down') : undefined}
               onDragStart={onDragStart}
               onDragOver={onDragOver}
               onDrop={onDrop}
@@ -121,6 +146,6 @@ export function CategoryGroup({
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }

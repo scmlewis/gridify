@@ -84,13 +84,15 @@ export function AnalyticsBarChart({ habits, logs }: AnalyticsBarChartProps) {
 
   const perHabitData = useMemo(() => {
     return habits.map(habit => {
-      const habitLogs = logs.filter(l => l.habitId === habit.id && l.value > 0);
+      const habitLogs = logs.filter(
+        l => l.habitId === habit.id && l.value > 0 && l.date >= startDate && l.date <= endDate
+      );
       const completedDays = new Set(habitLogs.map(l => l.date)).size;
       const totalDays = dailyData.length;
-      const pct = totalDays > 0 ? Math.round((completedDays / totalDays) * 100) : 0;
+      const pct = totalDays > 0 ? Math.min(100, Math.round((completedDays / totalDays) * 100)) : 0;
       return { habit, completedDays, totalDays, pct };
     });
-  }, [habits, logs, dailyData]);
+  }, [habits, logs, dailyData, startDate, endDate]);
 
   return (
     <div className="space-y-4">
