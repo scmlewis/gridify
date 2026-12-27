@@ -53,6 +53,7 @@ coverage/
 
 # Tool-generated / local agent artifacts (not part of the app)
 graphify-out/
+.graphify_python
 .superpowers/
 .opencode/
 .sisyphus/
@@ -60,3 +61,5 @@ graphify-out/
 
 # Planning docs (local use only)
 docs/superpowers/
+BLUEPRINT.md
+REVAMP_PLAN.md
